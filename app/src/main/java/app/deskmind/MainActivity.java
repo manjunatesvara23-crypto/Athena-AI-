@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
                     JSONObject h = new JSONObject(headers);
                     // Never let a redirect carry an API key to another host.
                     c.setInstanceFollowRedirects(h.length() == 0);
-                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Deskmind/0.1");
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AthenaAI/0.5");
                     Iterator<String> keys = h.keys();
                     while (keys.hasNext()) { String k = keys.next(); c.setRequestProperty(k, h.getString(k)); }
                     if (!body.isEmpty()) {
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
         if (req != MIC || pendingLang == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startListening(pendingLang);
-        else voiceEvent("error", "Microphone permission is off. Allow it in Android Settings for Deskmind.");
+        else voiceEvent("error", "Microphone permission is off. Allow it in Android Settings for Athena AI.");
     }
 
     // Never keep the microphone open after the app leaves the screen.

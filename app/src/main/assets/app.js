@@ -315,7 +315,7 @@ function render() {
   scroll();
 }
 function drawer() {
-  $('#drawer').innerHTML = `<div class="head"><b>Deskmind</b><button data-a="close">✕</button></div>
+  $('#drawer').innerHTML = `<div class="head"><b>Athena AI</b><button data-a="close">✕</button></div>
     <div class="label">Workspaces</div>${state.workspaces.map(w => `<div class="item ${w.id === state.ws ? 'on' : ''}"><button data-a="ws" data-id="${w.id}">${esc(w.name)}</button></div>`).join('')}
     <div class="item"><button data-a="addWs">＋ New workspace</button></div>
     <div class="label">Chats</div>${W().threads.map(t => `<div class="item ${t.id === state.thread ? 'on' : ''}"><button data-a="th" data-id="${t.id}">${esc(t.name)}</button><button data-a="delTh" data-id="${t.id}" aria-label="Delete">🗑</button></div>`).join('')}
@@ -448,7 +448,7 @@ const actions = {
   speak: el => { const t = T().messages[el.dataset.i].content; bridge ? bridge.speak(t) : speechSynthesis.speak(new SpeechSynthesisUtterance(t)); },
   retry: () => { const t = T(); if (busy()) return; t.messages.pop(); respond(t); },
   export: () => { close(); saveFile('chat.md', T().messages.map(m => `## ${m.role === 'user' ? 'You' : 'Assistant'}\n\n${m.content}`).join('\n\n')); },
-  backup: () => saveFile('deskmind-backup.json', JSON.stringify({...state, settings: {...state.settings, key: '', searchKey: ''}})),
+  backup: () => saveFile('athena-ai-backup.json', JSON.stringify({...state, settings: {...state.settings, key: '', searchKey: ''}})),
   restore: () => $('#restoreInput').click()
 };
 document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (el) actions[el.dataset.a](el); });

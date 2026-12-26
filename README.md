@@ -1,8 +1,8 @@
-# Deskmind
+# Athena AI
 A private AI workspace app for Android: workspaces, document chat and agent tools.
 
 ## Build the APK
-**GitHub (no computer tools needed):** put these files, including the `.github` folder, at the root of a repository. Open Actions, run "Build APK", then download `deskmind-apk`.
+**GitHub (no computer tools needed):** put these files, including the `.github` folder, at the root of a repository. Open Actions, run "Build APK", then download `athena-ai-apk`.
 
 **Android Studio:** open the folder and use Build > Build APK.
 
