@@ -126,6 +126,12 @@ function fitLocal(system, messages, budget = 9000) {
   while (list.length > 1 && (size() > budget || list[0].role !== 'user')) list.shift();
   return {system, messages: list};
 }
+// Strip formatting so the reply sounds natural when read aloud.
+function speakable(text) {
+  return String(text).replace(/```[\s\S]*?(```|$)/g, ' Code is shown on screen. ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, 'link')
+    .replace(/^\s*[-*]\s+/gm, '').replace(/[*_#`|>]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function deltaText(j) {
   if (j.error) throw Error(j.error.message || JSON.stringify(j.error));
   return j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content
@@ -144,4 +150,4 @@ function isPublicUrl(u) {
       && !/^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
   } catch { return false; }
 }
-if (typeof module !== 'undefined') module.exports = {PROVIDERS, esc, markdown, chunk, bm25, cosine, calculate, fitLocal, buildRequest, deltaText, parseTool, isPublicUrl};
+if (typeof module !== 'undefined') module.exports = {PROVIDERS, esc, markdown, chunk, bm25, cosine, calculate, fitLocal, speakable, buildRequest, deltaText, parseTool, isPublicUrl};

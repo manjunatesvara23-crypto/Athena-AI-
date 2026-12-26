@@ -49,3 +49,12 @@ textarea,input,select{width:100%;background:transparent;border:1px solid var(--l
 .plain{border:1px solid var(--line);margin:10px 6px 0 0}
 .head{display:flex;justify-content:space-between;align-items:center}
 .doc{border-bottom:1px solid var(--line);padding:8px 0}
+#voice{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center}
+#voice[hidden]{display:none}
+#orb{width:170px;height:170px;border-radius:50%;background:var(--accent)}
+#voice.listening #orb{animation:pulse 1.4s ease-in-out infinite}
+#voice.thinking #orb{animation:pulse .7s ease-in-out infinite;opacity:.6}
+#voice.speaking #orb{animation:pulse .9s ease-in-out infinite;box-shadow:0 0 0 18px #10a37f33}
+#voice.paused #orb{background:var(--soft);border:3px solid var(--accent)}
+#vText{max-height:30%;overflow-y:auto;color:var(--muted)}
+@keyframes pulse{50%{transform:scale(1.09)}}

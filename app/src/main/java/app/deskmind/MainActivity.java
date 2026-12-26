@@ -1,6 +1,12 @@
 package app.deskmind;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.speech.RecognitionListener;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.UtteranceProgressListener;
+import android.view.WindowManager;
 import android.util.Base64;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
@@ -25,9 +31,15 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final String ORIGIN = "https://app.deskmind.invalid/";
-    private static final int PICK = 1, SAVE = 2, VOICE = 3, MODEL = 4;
+    private static final int PICK = 1, SAVE = 2, VOICE = 3, MODEL = 4, MIC = 5;
     private WebView web;
     private LocalLlm llm;
+    // Hands-free voice mode. Recognizer state is only touched on the UI thread.
+    private SpeechRecognizer recognizer;
+    private int listenSession;
+    private String pendingLang;
+    private volatile String lastUtterance = "";
+    private int speechSession;
     private TextToSpeech tts;
     private ValueCallback<Uri[]> fileCallback;
     private String pendingSave;
@@ -75,6 +87,11 @@ public class MainActivity extends Activity {
         });
         llm = new LocalLlm(getApplicationContext(), this::emit);
         tts = new TextToSpeech(this, status -> { });
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String id) { }
+            @Override public void onDone(String id) { if (id.equals(lastUtterance)) voiceEvent("spoken", ""); }
+            @Override public void onError(String id) { if (id.startsWith("v")) voiceEvent("spoken", ""); }
+        });
         web.loadUrl(ORIGIN + "index.html");
     }
 
@@ -199,6 +216,35 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void voiceListen(String lang) { runOnUiThread(() -> startListening(lang)); }
+
+        @JavascriptInterface public void voiceSpeak(String text, String lang) {
+            runOnUiThread(() -> {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                tts.setLanguage(lang.isEmpty() ? Locale.getDefault() : Locale.forLanguageTag(lang));
+                int session = ++speechSession, max = 1500, part = 0;
+                lastUtterance = "";
+                tts.stop();
+                for (int at = 0; at < text.length(); part++) {
+                    int end = Math.min(at + max, text.length());
+                    if (end < text.length()) {
+                        int space = text.lastIndexOf(' ', end);
+                        if (space > at) end = space;
+                    }
+                    String id = "v" + session + "-" + part;
+                    if (end == text.length()) lastUtterance = id;
+                    if (tts.speak(text.substring(at, end), TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) {
+                        voiceEvent("spoken", "");
+                        return;
+                    }
+                    at = end;
+                }
+                if (text.isEmpty()) voiceEvent("spoken", "");
+            });
+        }
+
+        @JavascriptInterface public void voiceStop() { runOnUiThread(MainActivity.this::stopVoice); }
+
         @JavascriptInterface public void exit() { runOnUiThread(MainActivity.this::finish); }
     }
 
@@ -253,6 +299,80 @@ public class MainActivity extends Activity {
 
     private void toastLater(String m) { runOnUiThread(() -> toast(m)); }
 
+    private void voiceEvent(String type, String data) {
+        js("window.__vc(" + JSONObject.quote(type) + "," + JSONObject.quote(data) + ")");
+    }
+
+    private void endRecognizer() {
+        listenSession++;
+        if (recognizer != null) { recognizer.destroy(); recognizer = null; }
+    }
+
+    private void stopVoice() {
+        pendingLang = null;
+        endRecognizer();
+        lastUtterance = "";
+        tts.stop();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void startListening(String lang) {
+        stopVoice();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingLang = lang;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceEvent("error", "This phone has no speech recognition service.");
+            return;
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        final int session = listenSession;
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        recognizer.setRecognitionListener(new RecognitionListener() {
+            private String first(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                return r == null || r.isEmpty() ? "" : r.get(0);
+            }
+            @Override public void onReadyForSpeech(Bundle p) { if (session == listenSession) voiceEvent("listening", ""); }
+            @Override public void onPartialResults(Bundle b) { if (session == listenSession) voiceEvent("partial", first(b)); }
+            @Override public void onResults(Bundle b) {
+                if (session != listenSession) return;
+                String text = first(b);
+                voiceEvent(text.isEmpty() ? "silence" : "result", text);
+            }
+            @Override public void onError(int code) {
+                if (session != listenSession) return;
+                if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) voiceEvent("silence", "");
+                else voiceEvent("error", "Speech recognition stopped (code " + code + "). Tap the circle to try again.");
+            }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float v) { }
+            @Override public void onBufferReceived(byte[] b) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onEvent(int t, Bundle b) { }
+        });
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        if (!lang.isEmpty()) i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+        recognizer.startListening(i);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
+        if (req != MIC || pendingLang == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startListening(pendingLang);
+        else voiceEvent("error", "Microphone permission is off. Allow it in Android Settings for Deskmind.");
+    }
+
+    // Never keep the microphone open after the app leaves the screen.
+    @Override protected void onStop() {
+        super.onStop();
+        stopVoice();
+        voiceEvent("paused", "");
+    }
+
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -283,6 +403,7 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() { js("window.__back()"); }
 
     @Override protected void onDestroy() {
+        stopVoice();
         llm.close();
         tts.shutdown();
         pool.shutdownNow();

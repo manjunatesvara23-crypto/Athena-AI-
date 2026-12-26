@@ -17,6 +17,7 @@
       <span class="grow"></span>
       <button id="model" data-a="settings"></button>
       <button data-a="mic" aria-label="Voice input">🎤</button>
+      <button data-a="voice" aria-label="Hands-free voice chat">🎧</button>
       <button id="send" data-a="send" aria-label="Send">↑</button>
     </div>
   </div>
@@ -24,6 +25,12 @@
 <div id="shade" data-a="close"></div>
 <aside id="drawer"></aside>
 <section id="sheet"></section>
+<div id="voice" hidden>
+  <p id="vStatus"></p>
+  <button id="orb" data-a="orb" aria-label="Pause, resume or interrupt"></button>
+  <p id="vText"></p>
+  <button class="plain" data-a="endVoice">End voice chat</button>
+</div>
 <input id="imageInput" type="file" accept="image/*" hidden>
 <input id="docInput" type="file" multiple hidden>
 <input id="restoreInput" type="file" hidden>
