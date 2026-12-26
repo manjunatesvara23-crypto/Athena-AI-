@@ -1,6 +1,10 @@
 package app.deskmind;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.Build;
+import android.view.View;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.speech.RecognitionListener;
@@ -245,6 +249,34 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void voiceStop() { runOnUiThread(MainActivity.this::stopVoice); }
 
+        @JavascriptInterface public String palette() {
+            JSONObject out = new JSONObject();
+            try {
+                int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                out.put("night", mode == Configuration.UI_MODE_NIGHT_YES);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    out.put("light", colors(android.R.color.system_neutral1_10, android.R.color.system_neutral1_50,
+                            android.R.color.system_accent2_100, android.R.color.system_neutral1_900, android.R.color.system_neutral2_700,
+                            android.R.color.system_neutral2_200, android.R.color.system_accent1_600, android.R.color.system_accent1_0));
+                    out.put("dark", colors(android.R.color.system_neutral1_900, android.R.color.system_neutral1_800,
+                            android.R.color.system_accent2_800, android.R.color.system_neutral1_50, android.R.color.system_neutral2_300,
+                            android.R.color.system_neutral2_700, android.R.color.system_accent1_200, android.R.color.system_accent1_800));
+                }
+            } catch (org.json.JSONException ignored) { }
+            return out.toString();
+        }
+
+        @SuppressWarnings("deprecation")
+        @JavascriptInterface public void setBars(String color, boolean light) {
+            runOnUiThread(() -> {
+                int c = Color.parseColor(color);
+                getWindow().setStatusBarColor(c);
+                getWindow().setNavigationBarColor(c);
+                getWindow().getDecorView().setSystemUiVisibility(light
+                        ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            });
+        }
+
         @JavascriptInterface public void exit() { runOnUiThread(MainActivity.this::finish); }
     }
 
@@ -371,6 +403,18 @@ public class MainActivity extends Activity {
         super.onStop();
         stopVoice();
         voiceEvent("paused", "");
+    }
+
+    private JSONObject colors(int... ids) throws org.json.JSONException {
+        String[] names = {"bg", "side", "soft", "text", "muted", "line", "accent", "on"};
+        JSONObject o = new JSONObject();
+        for (int i = 0; i < names.length; i++) o.put(names[i], String.format("#%06x", getColor(ids[i]) & 0xffffff));
+        return o;
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        js("window.__theme()");
     }
 
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }

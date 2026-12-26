@@ -199,7 +199,7 @@ async function respond(thread) {
   const past = thread.messages.filter(m => !m.error && m.content !== '').slice(-(w.history * 2 + 1));
   while (past.length && past[0].role !== 'user') past.shift();
   thread.messages.push(reply);
-  abort = new AbortController(); $('#send').textContent = '■'; render();
+  abort = new AbortController(); $('#send').textContent = '■'; $('#send').classList.add('busy'); render();
   const draw = t => { reply.content = t; if (T() !== thread) return; const el = $('#chat .msg:last-child .body'); if (el) { el.innerHTML = markdown(t); scroll(); } };
   try {
     const question = past[past.length - 1].content;
@@ -231,7 +231,7 @@ async function respond(thread) {
   } catch (e) {
     if (!abort.signal.aborted) { reply.error = true; reply.content = e.message; }
     else if (!reply.content) reply.content = 'Stopped.';
-  } finally { abort = null; $('#send').textContent = '↑'; save(); render(); }
+  } finally { abort = null; $('#send').textContent = '↑'; $('#send').classList.remove('busy'); save(); render(); }
 }
 function send() {
   if (abort) return abort.abort();
@@ -286,18 +286,32 @@ function endVoice() {
 const scroll = () => { const c = $('#chat'); c.scrollTop = c.scrollHeight; };
 const grow = () => { const i = $('#input'); i.style.height = 'auto'; i.style.height = i.scrollHeight + 'px'; };
 const chips = () => $('#chips').innerHTML = images.map(d => `<img src="${esc(d)}" alt="Attached">`).join('');
+/* ---------- theme ---------- */
+const CLASSIC = ['bg','side','soft','text','muted','line','accent','on'];
+window.__theme = () => {
+  const s = state.settings, root = document.documentElement;
+  const sys = bridge?.palette ? JSON.parse(bridge.palette()) : {night: matchMedia('(prefers-color-scheme: dark)').matches};
+  const dark = s.theme === 'system' ? sys.night : s.theme === 'dark';
+  root.classList.toggle('dark', dark);
+  const colors = (s.colors || 'you') === 'you' ? sys[dark ? 'dark' : 'light'] : null;
+  CLASSIC.forEach(k => colors ? root.style.setProperty('--' + k, colors[k]) : root.style.removeProperty('--' + k));
+  bridge?.setBars?.(colors ? colors.bg : dark ? '#212121' : '#ffffff', !dark);
+};
+let shown = {id: null, n: 0};
 function render() {
   const t = T(), h = new Date().getHours();
-  document.documentElement.classList.toggle('dark', state.settings.theme === 'dark');
+  __theme();
+  const from = shown.id === t.id ? shown.n : t.messages.length;
+  shown = {id: t.id, n: t.messages.length};
   $('#title').textContent = W().name + ' ⌄';
   $('#model').textContent = W().model || state.settings.model || 'Set up model';
-  $('#chat').innerHTML = t.messages.length ? t.messages.map((m, i) => `<div class="msg ${m.role}">
+  $('#chat').innerHTML = t.messages.length ? t.messages.map((m, i) => `<div class="msg ${m.role}${i >= from ? ' new' : ''}">
     ${(m.images || []).map(d => `<img src="${esc(d)}" alt="Attached">`).join('')}
     ${m.steps?.length ? `<details><summary>Used ${m.steps.length} tool step(s)</summary>${m.steps.map(esc).join('<br>')}</details>` : ''}
-    <div class="body ${m.error ? 'error' : ''}">${m.role === 'user' ? esc(m.content) : markdown(m.content || '…')}</div>
+    <div class="body ${m.error ? 'error' : ''}">${m.role === 'user' ? esc(m.content) : m.content ? markdown(m.content) : '<span class="dots"><i></i><i></i><i></i></span>'}</div>
     ${m.sources?.length ? `<details><summary>Sources</summary>${m.sources.map(esc).join('<br>')}</details>` : ''}
     ${m.role === 'assistant' ? `<div class="tools"><button data-a="copy" data-i="${i}">Copy</button><button data-a="speak" data-i="${i}">Speak</button>${i === t.messages.length - 1 ? '<button data-a="retry">Retry</button>' : ''}</div>` : ''}
-  </div>`).join('') : `<div class="hello"><h1>Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}</h1><p>Chat with any model, add documents, or turn on Agent to use tools.</p></div>`;
+  </div>`).join('') : `<div class="hello"><div class="mark"></div><h1>Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}</h1><p>Chat with any model, add documents, or turn on Agent to use tools.</p></div>`;
   scroll();
 }
 function drawer() {
@@ -334,7 +348,8 @@ function settingsSheet() {
     select('gpu', 'Run on', s.gpu || 'off', [['off','CPU (most reliable)'],['on','GPU (faster on some phones)']]) + '</div>' +
     field('searchKey', 'Tavily search key (optional)', s.searchKey, 'password') +
     select('voiceLang', 'Voice chat language', s.voiceLang || '', [['','Phone default'],['en-IN','English (India)'],['en-US','English (US)'],['hi-IN','Hindi'],['bn-IN','Bengali'],['gu-IN','Gujarati'],['kn-IN','Kannada'],['ml-IN','Malayalam'],['mr-IN','Marathi'],['ta-IN','Tamil'],['te-IN','Telugu']]) +
-    select('theme', 'Theme', s.theme, [['dark','Dark'],['light','Light']]) +
+    select('theme', 'Theme', s.theme, [['system','Follow phone'],['dark','Dark'],['light','Light']]) +
+    select('colors', 'Colours', s.colors || 'you', [['you','Material You (from wallpaper, Android 12+)'],['classic','Classic green']]) +
     '<button class="primary" data-a="saveSettings">Save</button><br><button class="plain" data-a="backup">Back up data</button><button class="plain" data-a="restore">Restore</button>');
   $('#modelName').setAttribute('list', 'models');
   $('#provider').onchange = e => { $('#url').value = PROVIDERS[e.target.value].url; $('#key').value = ''; $('#modelName').value = ''; $('#embedModel').value = ''; showLocal(); };
@@ -391,7 +406,7 @@ const actions = {
   newThread: () => { if (busy()) return; if (T().messages.length) { const t = {id: uid(), name: 'New chat', messages: []}; W().threads.push(t); state.thread = t.id; } close(); save(); render(); },
   delTh: el => { if (busy() || !confirm('Delete this chat?')) return; const w = W(); w.threads = w.threads.filter(t => t.id !== el.dataset.id);
     if (!w.threads.length) w.threads.push({id: uid(), name: 'New chat', messages: []}); if (!T()) openThread(w); save(); render(); drawer(); },
-  saveSettings: () => { Object.assign(state.settings, {provider: $('#provider').value, url: $('#url').value.trim(), key: $('#key').value.trim(), model: $('#modelName').value.trim(), embedModel: $('#embedModel').value.trim(), searchKey: $('#searchKey').value.trim(), gpu: $('#gpu').value, voiceLang: $('#voiceLang').value, theme: $('#theme').value}); save(); close(); render(); },
+  saveSettings: () => { Object.assign(state.settings, {provider: $('#provider').value, url: $('#url').value.trim(), key: $('#key').value.trim(), model: $('#modelName').value.trim(), embedModel: $('#embedModel').value.trim(), searchKey: $('#searchKey').value.trim(), gpu: $('#gpu').value, voiceLang: $('#voiceLang').value, theme: $('#theme').value, colors: $('#colors').value}); save(); close(); render(); },
   models: async el => {
     const provider = $('#provider').value, type = PROVIDERS[provider].type, key = $('#key').value.trim(), headers = {};
     if (type === 'anthropic') { headers['x-api-key'] = key; headers['anthropic-version'] = '2023-06-01'; }

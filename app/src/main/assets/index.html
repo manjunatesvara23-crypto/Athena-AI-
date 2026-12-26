@@ -4,20 +4,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:">
 <link rel="stylesheet" href="style.css"><title>Deskmind</title></head>
 <body>
-<header><button data-a="drawer" aria-label="Menu">☰</button><button id="title" data-a="wsSettings"></button><button data-a="newThread" aria-label="New chat">✎</button></header>
+<header><button class="icon" data-a="drawer" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><button id="title" data-a="wsSettings"></button><button class="icon" data-a="newThread" aria-label="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18 4l2 2-8 8H10v-2z"/></svg></button></header>
 <main id="chat"></main>
 <footer>
   <div id="chips"></div>
   <div class="composer">
     <textarea id="input" rows="1" placeholder="How can I help you today?"></textarea>
     <div class="row">
-      <button data-a="attach" aria-label="Attach image">＋</button>
+      <button class="icon" data-a="attach" aria-label="Attach image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button id="agentBtn" data-a="agent">Agent</button>
-      <button data-a="prompts" aria-label="Saved prompts">/</button>
+      <button class="icon" data-a="prompts" aria-label="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5L9 19"/></svg></button>
       <span class="grow"></span>
       <button id="model" data-a="settings"></button>
-      <button data-a="mic" aria-label="Voice input">🎤</button>
-      <button data-a="voice" aria-label="Hands-free voice chat">🎧</button>
+      <button class="icon" data-a="mic" aria-label="Voice input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button>
+      <button class="icon" data-a="voice" aria-label="Hands-free voice chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
       <button id="send" data-a="send" aria-label="Send">↑</button>
     </div>
   </div>
