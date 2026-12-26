@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:">
+<link rel="stylesheet" href="style.css"><title>Deskmind</title></head>
+<body>
+<header><button data-a="drawer" aria-label="Menu">☰</button><button id="title" data-a="wsSettings"></button><button data-a="newThread" aria-label="New chat">✎</button></header>
+<main id="chat"></main>
+<footer>
+  <div id="chips"></div>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="How can I help you today?"></textarea>
+    <div class="row">
+      <button data-a="attach" aria-label="Attach image">＋</button>
+      <button id="agentBtn" data-a="agent">Agent</button>
+      <button data-a="prompts" aria-label="Saved prompts">/</button>
+      <span class="grow"></span>
+      <button id="model" data-a="settings"></button>
+      <button data-a="mic" aria-label="Voice input">🎤</button>
+      <button id="send" data-a="send" aria-label="Send">↑</button>
+    </div>
+  </div>
+</footer>
+<div id="shade" data-a="close"></div>
+<aside id="drawer"></aside>
+<section id="sheet"></section>
+<input id="imageInput" type="file" accept="image/*" hidden>
+<input id="docInput" type="file" multiple hidden>
+<input id="restoreInput" type="file" hidden>
+<script src="core.js"></script><script src="app.js"></script>
+</body></html>

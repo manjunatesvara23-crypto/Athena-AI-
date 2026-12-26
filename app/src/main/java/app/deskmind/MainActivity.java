@@ -1,0 +1,273 @@
+package app.deskmind;
+
+import android.app.Activity;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.webkit.*;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+public class MainActivity extends Activity {
+    private static final String ORIGIN = "https://app.deskmind.invalid/";
+    private static final int PICK = 1, SAVE = 2, VOICE = 3, MODEL = 4;
+    private WebView web;
+    private LocalLlm llm;
+    private TextToSpeech tts;
+    private ValueCallback<Uri[]> fileCallback;
+    private String pendingSave;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final Map<String, HttpURLConnection> live = new ConcurrentHashMap<>();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (!u.startsWith(ORIGIN)) return null;
+                String name = u.substring(ORIGIN.length());
+                String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html";
+                try { return new WebResourceResponse(type, "utf-8", getAssets().open(name)); }
+                catch (IOException e) { return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0])); }
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (u.toString().startsWith(ORIGIN)) return false;
+                if ("http".equals(u.getScheme()) || "https".equals(u.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(i, PICK); }
+                catch (Exception e) { fileCallback = null; return false; }
+                return true;
+            }
+        });
+        llm = new LocalLlm(getApplicationContext(), this::emit);
+        tts = new TextToSpeech(this, status -> { });
+        web.loadUrl(ORIGIN + "index.html");
+    }
+
+    private void js(String code) {
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
+    }
+
+    private void emit(String id, String type, String data) {
+        js("window.__net(" + JSONObject.quote(id) + "," + JSONObject.quote(type) + "," + JSONObject.quote(data) + ")");
+    }
+
+    class Bridge {
+        @JavascriptInterface public void request(String id, String method, String url, String headers, String body) {
+            pool.execute(() -> {
+                HttpURLConnection c = null;
+                try {
+                    URL target = new URL(url);
+                    if (!target.getProtocol().startsWith("http")) throw new IOException("Only http and https are allowed");
+                    c = (HttpURLConnection) target.openConnection();
+                    live.put(id, c);
+                    c.setRequestMethod(method);
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(180000);
+                    JSONObject h = new JSONObject(headers);
+                    // Never let a redirect carry an API key to another host.
+                    c.setInstanceFollowRedirects(h.length() == 0);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Deskmind/0.1");
+                    Iterator<String> keys = h.keys();
+                    while (keys.hasNext()) { String k = keys.next(); c.setRequestProperty(k, h.getString(k)); }
+                    if (!body.isEmpty()) {
+                        c.setDoOutput(true);
+                        try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+                    }
+                    int code = c.getResponseCode();
+                    emit(id, "status", String.valueOf(code));
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (in != null) try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                        char[] buf = new char[4096];
+                        int n, total = 0;
+                        while ((n = r.read(buf)) != -1 && total < 8_000_000) { total += n; emit(id, "data", new String(buf, 0, n)); }
+                    }
+                    emit(id, "end", "");
+                } catch (Exception e) {
+                    emit(id, "error", String.valueOf(e.getMessage()));
+                } finally {
+                    live.remove(id);
+                    if (c != null) c.disconnect();
+                }
+            });
+        }
+
+        @JavascriptInterface public void abort(String id) {
+            HttpURLConnection c = live.get(id);
+            if (c != null) pool.execute(c::disconnect);
+            llm.cancel(id);
+        }
+
+        @JavascriptInterface public void localGenerate(String id, String model, String system, String messages, double temperature, boolean gpu) {
+            File f = modelFile(model);
+            if (f == null || !f.isFile()) emit(id, "error", "Model not found. Import it again in Settings.");
+            else llm.generate(id, f.getAbsolutePath(), system, messages, temperature, gpu);
+        }
+
+        @JavascriptInterface public String listModels() {
+            JSONArray list = new JSONArray();
+            File[] files = modelDir().listFiles();
+            if (files != null) for (File f : files) {
+                if (!f.getName().endsWith(".litertlm")) continue;
+                try { list.put(new JSONObject().put("name", f.getName()).put("size", f.length())); }
+                catch (org.json.JSONException ignored) { }
+            }
+            return list.toString();
+        }
+
+        @JavascriptInterface public void deleteModel(String name) {
+            File f = modelFile(name);
+            if (f != null) { llm.unload(); if (!f.delete()) toastLater("Could not delete"); }
+        }
+
+        @JavascriptInterface public void pickModel() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(i, MODEL); } catch (Exception e) { toast("No file app found"); }
+            });
+        }
+
+        @JavascriptInterface public void saveFile(String name, String content) {
+            runOnUiThread(() -> {
+                pendingSave = content;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(i, SAVE); } catch (Exception e) { toast("No file app found"); }
+            });
+        }
+
+        @JavascriptInterface public void speak(String text) {
+            if (tts.isSpeaking()) tts.stop();
+            else tts.speak(text.substring(0, Math.min(text.length(), 3900)), TextToSpeech.QUEUE_FLUSH, null, "m");
+        }
+
+        @JavascriptInterface public void listen() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                try { startActivityForResult(i, VOICE); } catch (Exception e) { toast("Voice input is not available"); }
+            });
+        }
+
+        @JavascriptInterface public void exit() { runOnUiThread(MainActivity.this::finish); }
+    }
+
+    private File modelDir() {
+        File d = new File(getFilesDir(), "models");
+        d.mkdirs();
+        return d;
+    }
+
+    private File modelFile(String name) {
+        return name.matches("[A-Za-z0-9._-]+\\.litertlm") ? new File(modelDir(), name) : null;
+    }
+
+    private void modelStatus(String message, boolean done) {
+        js("window.__model(" + JSONObject.quote(message) + "," + done + ")");
+    }
+
+    private void importModel(Uri uri) {
+        pool.execute(() -> {
+            File part = null;
+            try {
+                String name = "";
+                long size = -1;
+                try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        name = c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME));
+                        size = c.getLong(c.getColumnIndexOrThrow(OpenableColumns.SIZE));
+                    }
+                }
+                File target = modelFile(name.replaceAll("[^A-Za-z0-9._-]", "_"));
+                if (target == null) throw new IOException("Choose a file ending in .litertlm");
+                if (size > getFilesDir().getUsableSpace()) throw new IOException("Not enough free space");
+                part = new File(target.getPath() + ".part");
+                try (InputStream in = getContentResolver().openInputStream(uri); OutputStream o = new FileOutputStream(part)) {
+                    byte[] buf = new byte[1 << 20];
+                    long done = 0, shown = 0;
+                    for (int n; (n = in.read(buf)) != -1; ) {
+                        o.write(buf, 0, n);
+                        done += n;
+                        if (done - shown > 25_000_000) { shown = done; modelStatus("Importing " + (done >> 20) + " MB. Keep the app open.", false); }
+                    }
+                }
+                llm.unload();
+                if (!part.renameTo(target)) throw new IOException("Could not save the model");
+                modelStatus("Imported " + target.getName(), true);
+            } catch (Exception e) {
+                if (part != null) part.delete();
+                modelStatus("Import failed: " + e.getMessage(), true);
+            }
+        });
+    }
+
+    private void toastLater(String m) { runOnUiThread(() -> toast(m)); }
+
+    private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        boolean ok = res == RESULT_OK && data != null;
+        if (req == PICK && fileCallback != null) {
+            Uri[] out = null;
+            if (ok && data.getClipData() != null) {
+                out = new Uri[data.getClipData().getItemCount()];
+                for (int i = 0; i < out.length; i++) out[i] = data.getClipData().getItemAt(i).getUri();
+            } else if (ok && data.getData() != null) out = new Uri[]{data.getData()};
+            fileCallback.onReceiveValue(out);
+            fileCallback = null;
+        } else if (req == SAVE && ok && data.getData() != null && pendingSave != null) {
+            try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
+                o.write(pendingSave.getBytes(StandardCharsets.UTF_8));
+                toast("Saved");
+            } catch (Exception e) { toast("Could not save"); }
+            pendingSave = null;
+        } else if (req == MODEL && ok && data.getData() != null) {
+            importModel(data.getData());
+        } else if (req == VOICE && ok) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) js("window.__voice(" + JSONObject.quote(r.get(0)) + ")");
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { js("window.__back()"); }
+
+    @Override protected void onDestroy() {
+        llm.close();
+        tts.shutdown();
+        pool.shutdownNow();
+        web.destroy();
+        web = null;
+        super.onDestroy();
+    }
+}
