@@ -9,6 +9,16 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.13' }
+      - name: Load signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/key.p12"
+            echo "KEYSTORE=$RUNNER_TEMP/key.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEY secret, so this APK cannot update an installed one."
+          fi
       - run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:

@@ -1,6 +1,10 @@
 package app.deskmind;
 
 import android.app.Activity;
+import android.util.Base64;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.content.Intent;
@@ -154,6 +158,22 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                 try { startActivityForResult(i, MODEL); } catch (Exception e) { toast("No file app found"); }
+            });
+        }
+
+        @JavascriptInterface public void pdfText(String id, String base64) {
+            pool.execute(() -> {
+                try {
+                    PDFBoxResourceLoader.init(getApplicationContext());
+                    byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                    try (PDDocument doc = PDDocument.load(bytes)) {
+                        String text = new PDFTextStripper().getText(doc);
+                        emit(id, "data", text.substring(0, Math.min(text.length(), 3_000_000)));
+                    }
+                    emit(id, "end", "");
+                } catch (Throwable e) {
+                    emit(id, "error", "Could not read this PDF. It may be damaged, password protected or too large.");
+                }
             });
         }
 

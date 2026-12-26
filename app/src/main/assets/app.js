@@ -142,9 +142,18 @@ async function docxText(file) {
   }
   throw Error('No text found in .docx');
 }
+async function pdfText(f) {
+  if (!bridge?.pdfText) throw Error('PDF reading works in the Android app.');
+  if (f.size > 20e6) throw Error(f.name + ' is larger than 20 MB');
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+  const res = await new Promise((ok, no) => { const id = uid(); pending.set(id, {ok, no, text: '', status: 200}); bridge.pdfText(id, data); });
+  if (!res.text.trim()) throw Error(f.name + ' has no text. Scanned pages are not supported yet.');
+  return res.text;
+}
 async function readDoc(f) {
+  if (/\.pdf$/i.test(f.name)) return pdfText(f);
   if (/\.docx$/i.test(f.name)) return docxText(f);
-  if (/\.(pdf|xlsx|pptx|zip|png|jpe?g|mp3|mp4)$/i.test(f.name)) throw Error(f.name + ': this file type is not supported yet');
+  if (/\.(xlsx|pptx|zip|png|jpe?g|mp3|mp4)$/i.test(f.name)) throw Error(f.name + ': this file type is not supported yet');
   const t = await f.text();
   return /\.html?$/i.test(f.name) ? htmlText(t) : t;
 }
@@ -319,7 +328,7 @@ function wsSheet() {
 function docsSheet() {
   sheet('Documents', W().docs.map(d => `<div class="doc">${esc(d.name)}<br><small>${d.chunks.length} passages · ${d.vectors ? 'embeddings' : 'keyword search'}</small><br>
     <button class="plain" data-a="pin" data-id="${d.id}">${d.pinned ? 'Unpin' : 'Pin'}</button><button class="plain" data-a="delDoc" data-id="${d.id}">Remove</button></div>`).join('') +
-    '<button class="primary" data-a="addFile">Upload files</button><p><small>Text, Markdown, CSV, code, HTML and Word (.docx).</small></p>' +
+    '<button class="primary" data-a="addFile">Upload files</button><p><small>PDF, Word (.docx), text, Markdown, CSV, code and HTML.</small></p>' +
     field('link', 'Or add a web page', '') + '<button class="plain" data-a="addLink">Add page</button>');
 }
 const promptsSheet = () => sheet('Saved prompts', state.prompts.map((p, i) => `<div class="doc"><button data-a="usePrompt" data-i="${i}">/${esc(p.name)}</button><button data-a="delPrompt" data-i="${i}">🗑</button></div>`).join('') +
