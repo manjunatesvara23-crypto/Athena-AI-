@@ -259,7 +259,7 @@ async function respond(thread) {
       try { if (!Object.hasOwn(TOOLS, call.name)) throw Error('Unknown tool'); result = await TOOLS[call.name][1](call.args || {}); }
       catch (e) { if (abort.signal.aborted) throw e; result = 'Error: ' + e.message; }
       reply.steps.push(call.name + ' ' + JSON.stringify(call.args || {}));
-      convo.push({role: 'assistant', content: out}, {role: 'user', content: 'Tool result:\n' + String(result).slice(0, 8000)});
+      convo.push({role: 'assistant', content: out}, {role: 'user', content: 'Tool result:\n' + String(result).slice(0, state.settings.provider === 'local' ? 3500 : 8000) + '\n\nUsing this result, answer the question: ' + question});
       reply.content = step === 5 ? 'Stopped after six tool steps.' : '';
       render();
     }
@@ -339,7 +339,7 @@ function render() {
   const from = shown.id === t.id ? shown.n : t.messages.length;
   shown = {id: t.id, n: t.messages.length};
   $('#title').textContent = W().name + ' ⌄';
-  $('#model').textContent = W().model || state.settings.model || 'Set up model';
+  $('#model').textContent = (W().model || state.settings.model || 'Set up model').replace(/\.litertlm$/, '');
   $('#chat').innerHTML = t.messages.length ? t.messages.map((m, i) => `<div class="msg ${m.role}${i >= from ? ' new' : ''}">
     ${(m.images || []).map(d => `<img src="${esc(d)}" alt="Attached">`).join('')}
     ${m.steps?.length ? `<details><summary>Used ${m.steps.length} tool step(s)</summary>${m.steps.map(esc).join('<br>')}</details>` : ''}
