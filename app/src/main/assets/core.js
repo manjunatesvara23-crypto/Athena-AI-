@@ -142,11 +142,13 @@ function parseTool(text) {
   // Models vary: {"name":..,"args":..}, name,{..}, name {..} or name({..}), sometimes unclosed.
   const m = text.match(/<tool>([\s\S]*?)(?:<\/tool>|$)/);
   if (!m) return null;
-  const body = m[1].replace(/```(?:json)?/g, '').trim();
+  const body = m[1].trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
   const call = body.match(/^([a-z_]+)\s*[,:(]?\s*(\{[\s\S]*\})?\s*\)?$/);
+  // Models often put real line breaks inside JSON strings when writing files.
+  const fix = s => s.replace(/"(?:\\.|[^"\\])*"/g, q => q.replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t'));
   try {
-    if (call) return {name: call[1], args: call[2] ? JSON.parse(call[2]) : {}};
-    const j = JSON.parse(body);
+    if (call) return {name: call[1], args: call[2] ? JSON.parse(fix(call[2])) : {}};
+    const j = JSON.parse(fix(body));
     return j.name ? {name: j.name, args: j.args || j.arguments || j.parameters || {}} : null;
   } catch { return null; }
 }

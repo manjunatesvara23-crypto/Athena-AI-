@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int PICK = 1, SAVE = 2, VOICE = 3, MODEL = 4, MIC = 5;
     private WebView web;
     private LocalLlm llm;
+    private Termux termux;
     // Hands-free voice mode. Recognizer state is only touched on the UI thread.
     private SpeechRecognizer recognizer;
     private int listenSession;
@@ -90,6 +91,7 @@ public class MainActivity extends Activity {
             }
         });
         llm = new LocalLlm(getApplicationContext(), this::emit);
+        termux = new Termux(this, this::emit);
         tts = new TextToSpeech(this, status -> { });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) { }
@@ -151,6 +153,7 @@ public class MainActivity extends Activity {
             HttpURLConnection c = live.get(id);
             if (c != null) pool.execute(c::disconnect);
             llm.cancel(id);
+            runOnUiThread(() -> termux.cancel(id));
         }
 
         @JavascriptInterface public void localGenerate(String id, String model, String system, String messages, double temperature, boolean gpu) {
@@ -275,6 +278,14 @@ public class MainActivity extends Activity {
                 getWindow().getDecorView().setSystemUiVisibility(light
                         ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
             });
+        }
+
+        @JavascriptInterface public void termuxSetup() {
+            runOnUiThread(() -> { String m = termux.setup(); if (!m.isEmpty()) toast(m); });
+        }
+
+        @JavascriptInterface public void termux(String id, String kind, String target, String content) {
+            runOnUiThread(() -> termux.request(id, kind, target, content));
         }
 
         @JavascriptInterface public void exit() { runOnUiThread(MainActivity.this::finish); }
@@ -448,6 +459,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         stopVoice();
+        termux.close();
         llm.close();
         tts.shutdown();
         pool.shutdownNow();
