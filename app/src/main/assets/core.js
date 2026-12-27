@@ -128,7 +128,7 @@ function fitLocal(system, messages, budget = 9000) {
 }
 // Strip formatting so the reply sounds natural when read aloud.
 function speakable(text) {
-  return String(text).replace(/```[\s\S]*?(```|$)/g, ' Code is shown on screen. ')
+  return String(text).replace(/<tool>[\s\S]*?(<\/tool>|$)/g, ' ').replace(/```[\s\S]*?(```|$)/g, ' Code is shown on screen. ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, 'link')
     .replace(/^\s*[-*]\s+/gm, '').replace(/[*_#`|>]+/g, ' ').replace(/\s+/g, ' ').trim();
 }

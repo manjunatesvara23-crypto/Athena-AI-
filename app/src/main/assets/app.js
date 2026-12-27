@@ -255,6 +255,7 @@ async function respond(thread) {
       const out = await complete(system, convo, draw, abort.signal);
       const call = useTools && parseTool(out);
       if (!call) { reply.content = out; break; }
+      if (voice.on) toolProgress(call.name);
       let result;
       try { if (!Object.hasOwn(TOOLS, call.name)) throw Error('Unknown tool'); result = await TOOLS[call.name][1](call.args || {}); }
       catch (e) { if (abort.signal.aborted) throw e; result = 'Error: ' + e.message; }
@@ -281,7 +282,24 @@ function send() {
 
 /* ---------- hands-free voice ---------- */
 // turn changes whenever the conversation is interrupted, so late replies are ignored.
-const voice = {on: false, phase: 'paused', turn: 0, quiet: 0};
+const voice = {on: false, phase: 'paused', turn: 0, quiet: 0, agentBefore: false, told: false};
+const DOING = {web_search: 'Searching the web…', read_page: 'Reading a page…', list_documents: 'Checking your documents…', search_documents: 'Searching your documents…', calculator: 'Calculating…', current_time: 'Checking the time…', remember: 'Saving that…'};
+function setAgent(on) {
+  agentOn = on;
+  $('#agentBtn').classList.toggle('on', on);
+  $('#vAgent').classList.toggle('on', on);
+  $('#vAgent').textContent = on ? 'Agent tools: on' : 'Agent tools: off';
+}
+function toolProgress(name) {
+  if (voice.phase !== 'thinking') return;
+  $('#vStatus').textContent = DOING[name] || 'Working…';
+  // Say something once, so a slow lookup doesn't sound like silence.
+  const lang = state.settings.voiceLang || '';
+  if (!voice.told && (!lang || lang.startsWith('en')) && (name === 'web_search' || name === 'read_page')) {
+    voice.told = true;
+    bridge.voiceSpeak('Let me check.', lang);
+  }
+}
 function phase(p, status, text) {
   voice.phase = p; $('#voice').className = p; $('#vStatus').textContent = status;
   if (text !== undefined) $('#vText').textContent = text;
@@ -291,6 +309,7 @@ function pause(why) { voice.turn++; bridge.voiceStop(); phase('paused', why || '
 async function voiceTurn(text) {
   const turn = ++voice.turn, thread = T();
   if (abort) return pause('A reply is still running. Tap the circle to try again.');
+  voice.told = false;
   phase('thinking', 'Thinking…', text);
   if (!thread.messages.length) thread.name = text.slice(0, 40);
   thread.messages.push({role: 'user', content: text});
@@ -307,7 +326,10 @@ window.__vc = (type, data) => {
   else if (type === 'paused') { if (voice.phase !== 'paused') { if (voice.phase === 'thinking') abort?.abort(); pause(); } }
   else if (voice.phase !== 'listening') return;
   else if (type === 'partial') $('#vText').textContent = data;
-  else if (type === 'result') { voice.quiet = 0; voiceTurn(data); }
+  else if (type === 'result') {
+    voice.quiet = 0;
+    if (/^\s*(stop|goodbye|bye|end (the )?(chat|conversation))[.!]?\s*$/i.test(data)) endVoice(); else voiceTurn(data);
+  }
   else if (type === 'silence') { if (++voice.quiet < 3) listen(); else pause(); }
   else if (type === 'error') pause(data);
 };
@@ -315,6 +337,7 @@ function endVoice() {
   voice.on = false; voice.turn++;
   if (voice.phase === 'thinking') abort?.abort();
   bridge.voiceStop(); $('#voice').hidden = true;
+  setAgent(voice.agentBefore);
 }
 
 /* ---------- views ---------- */
@@ -478,9 +501,10 @@ const actions = {
   pin: el => { const d = W().docs.find(d => d.id === el.dataset.id); d.pinned = !d.pinned; save(); docsSheet(); },
   delDoc: el => { W().docs = W().docs.filter(d => d.id !== el.dataset.id); save(); docsSheet(); },
   attach: () => $('#imageInput').click(),
-  agent: () => { agentOn = !agentOn; $('#agentBtn').classList.toggle('on', agentOn); },
+  agent: () => setAgent(!agentOn),
   voice: () => { if (!bridge?.voiceListen) return alert('Voice chat works in the Android app.'); if (busy()) return;
-    if (!state.settings.model) return settingsSheet(); voice.on = true; voice.quiet = 0; $('#voice').hidden = false; listen(); },
+    if (!state.settings.model) return settingsSheet(); voice.on = true; voice.quiet = 0; voice.agentBefore = agentOn; setAgent(true); $('#voice').hidden = false; listen(); },
+  voiceAgent: () => setAgent(!agentOn),
   orb: () => { voice.quiet = 0; if (voice.phase === 'listening') pause(); else if (voice.phase === 'thinking') { abort?.abort(); pause(); } else listen(); },
   endVoice,
   mic: () => bridge ? bridge.listen() : alert('Voice input works in the Android app.'),
