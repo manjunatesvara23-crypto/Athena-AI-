@@ -17,6 +17,18 @@ function save() {
   tx.onerror = tx.onabort = () => alert('Could not save. Storage may be full.');
 }
 const newWorkspace = name => ({id: uid(), name, system: 'You are a helpful assistant.', temperature: .7, mode: 'chat', topK: 4, threshold: .2, history: 10, model: '', docs: [], threads: [{id: uid(), name: 'New chat', messages: []}]});
+const CODER = `You are a coding agent. Help write, explain, debug and review code.
+- If the request is unclear about language, platform or the error seen, ask one short question.
+- Give complete, runnable code in fenced blocks with the language named, then explain briefly.
+- When fixing a bug, say the cause first, then show the fix.
+- Point out security risks and untested assumptions. You cannot run code, so never claim that you did.
+- Use web_search or read_page to check current library versions and APIs.`;
+// Added once, so deleting it sticks.
+function addCoder(s) {
+  if (s.hasCoder) return false;
+  s.workspaces.push({...newWorkspace('Coding agent'), system: CODER, temperature: .2, history: 20, agent: true, coder: true});
+  return s.hasCoder = true;
+}
 const fresh = () => { const w = newWorkspace('My workspace'); return {
   settings: {provider: 'openai', url: PROVIDERS.openai.url, key: '', model: '', embedModel: '', searchKey: '', theme: 'dark', gpu: 'off'},
   workspaces: [w], ws: w.id, thread: w.threads[0].id, prompts: [{name: 'summarize', text: 'Summarize this in five bullet points:\n'}], memory: []}; };
@@ -369,7 +381,8 @@ function render() {
     <div class="body ${m.error ? 'error' : ''}">${m.role === 'user' ? esc(m.content) : m.content ? markdown(m.content) : '<span class="dots"><i></i><i></i><i></i></span>'}</div>
     ${m.sources?.length ? `<details><summary>Sources</summary>${m.sources.map(esc).join('<br>')}</details>` : ''}
     ${m.role === 'assistant' ? `<div class="tools"><button data-a="copy" data-i="${i}">Copy</button><button data-a="speak" data-i="${i}">Speak</button>${i === t.messages.length - 1 ? '<button data-a="retry">Retry</button>' : ''}</div>` : ''}
-  </div>`).join('') : `<div class="hello"><div class="mark"></div><h1>Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}</h1><p>Chat with any model, add documents, or turn on Agent to use tools.</p></div>`;
+  </div>`).join('') : W().coder ? `<div class="hello"><div class="mark"></div><h1>What are we building?</h1><p>Write, explain, debug and review code.</p><div>${[['Write code','Write code that '],['Fix a bug','Fix this bug. Error and code:\n'],['Explain code','Explain this code:\n'],['Review code','Review this code:\n']].map(([n, t]) => `<button class="plain" data-a="starter" data-text="${esc(t)}">${n}</button>`).join('')}</div></div>`
+    : `<div class="hello"><div class="mark"></div><h1>Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}</h1><p>Chat with any model, add documents, or turn on Agent to use tools.</p></div>`;
   scroll();
 }
 function drawer() {
@@ -453,10 +466,11 @@ function saveFile(name, text) {
   if (bridge) return bridge.saveFile(name, text);
   const a = document.createElement('a'); a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text); a.download = name; a.click();
 }
-const openThread = w => { state.ws = w.id; state.thread = w.threads[w.threads.length - 1].id; };
+const openThread = w => { state.ws = w.id; state.thread = w.threads[w.threads.length - 1].id; setAgent(!!w.agent); };
 const num = (id, lo, hi, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
 const busy = () => { if (abort) alert('Stop the current reply first.'); return !!abort; };
 
+function copyText(text) { const a = document.createElement('textarea'); a.value = text; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
 const actions = {
   drawer, close, send, settings: settingsSheet, wsSettings: wsSheet, docs: docsSheet, prompts: promptsSheet, memory: memorySheet,
   ws: el => { if (busy()) return; openThread(state.workspaces.find(w => w.id === el.dataset.id)); close(); save(); render(); },
@@ -501,7 +515,9 @@ const actions = {
   pin: el => { const d = W().docs.find(d => d.id === el.dataset.id); d.pinned = !d.pinned; save(); docsSheet(); },
   delDoc: el => { W().docs = W().docs.filter(d => d.id !== el.dataset.id); save(); docsSheet(); },
   attach: () => $('#imageInput').click(),
-  agent: () => setAgent(!agentOn),
+  agent: () => { setAgent(!agentOn); W().agent = agentOn; save(); },
+  copyCode: el => { copyText(el.parentElement.querySelector('code').textContent); el.textContent = 'Copied'; },
+  starter: el => { $('#input').value = el.dataset.text; grow(); $('#input').focus(); },
   voice: () => { if (!bridge?.voiceListen) return alert('Voice chat works in the Android app.'); if (busy()) return;
     if (!state.settings.model) return settingsSheet(); voice.on = true; voice.quiet = 0; voice.agentBefore = agentOn; setAgent(true); $('#voice').hidden = false; listen(); },
   voiceAgent: () => setAgent(!agentOn),
@@ -512,7 +528,7 @@ const actions = {
   delPrompt: el => { state.prompts.splice(el.dataset.i, 1); save(); promptsSheet(); },
   addPrompt: () => { const name = $('#pname').value.trim().replace(/^\//,''), text = $('#ptext').value; if (name && text) { state.prompts.push({name, text}); save(); promptsSheet(); } },
   forget: el => { state.memory.splice(el.dataset.i, 1); save(); memorySheet(); },
-  copy: el => { const a = document.createElement('textarea'); a.value = T().messages[el.dataset.i].content; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); el.textContent = 'Copied'; },
+  copy: el => { copyText(T().messages[el.dataset.i].content); el.textContent = 'Copied'; },
   speak: el => { const t = T().messages[el.dataset.i].content; bridge ? bridge.speak(t) : speechSynthesis.speak(new SpeechSynthesisUtterance(t)); },
   retry: () => { const t = T(); if (busy()) return; t.messages.pop(); respond(t); },
   export: () => { close(); saveFile('chat.md', T().messages.map(m => `## ${m.role === 'user' ? 'You' : 'Assistant'}\n\n${m.content}`).join('\n\n')); },
@@ -549,4 +565,4 @@ $('#restoreInput').onchange = async e => {
 };
 window.__voice = t => { $('#input').value = ($('#input').value + ' ' + t).trim(); grow(); };
 window.__back = () => { if (voice.on) endVoice(); else if ($('#shade').classList.contains('on')) close(); else bridge?.exit(); };
-(async () => { db = await idb(); state = await load() || fresh(); render(); })();
+(async () => { db = await idb(); state = await load() || fresh(); if (addCoder(state)) save(); setAgent(!!W().agent); render(); })();

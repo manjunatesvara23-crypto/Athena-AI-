@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '3') as int)
-        versionName '0.8'
+        versionName '0.9'
     }
     // A permanent key lets new builds install over old ones. It comes from a repository secret.
     signingConfigs {

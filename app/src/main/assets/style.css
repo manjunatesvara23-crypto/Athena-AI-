@@ -86,3 +86,4 @@ textarea:focus,input:focus,select:focus{outline:0;border-color:var(--accent)}
 @keyframes morph{33%{border-radius:60% 40% 45% 55%/45% 60% 40% 55%}66%{border-radius:45% 55% 60% 40%/55% 45% 55% 45%}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #vAgent.on{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.body pre .copy{float:right;position:sticky;right:0;font:13px system-ui,sans-serif;background:var(--soft);min-height:30px;margin:-4px -4px 4px 8px}

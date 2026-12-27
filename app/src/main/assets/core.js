@@ -24,7 +24,7 @@ function inline(s) {
 }
 function markdown(src) {
   return esc(src).split('```').map((part, i) => {
-    if (i % 2) return '<pre><code>' + part.replace(/^[\w+#-]*\n/, '') + '</code></pre>';
+    if (i % 2) return '<pre><button class="copy" data-a="copyCode">Copy</button><code>' + part.replace(/^[\w+#-]*\n/, '') + '</code></pre>';
     let out = '', list = '', table = false;
     const close = () => { if (list) out += '</' + list + '>'; if (table) out += '</table>'; list = ''; table = false; };
     for (const line of part.split('\n')) {
