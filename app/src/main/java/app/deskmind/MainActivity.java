@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
                     c.setReadTimeout(180000);
                     JSONObject h = new JSONObject(headers);
                     // Never let a redirect carry an API key to another host.
-                    c.setInstanceFollowRedirects(h.length() == 0);
+                    c.setInstanceFollowRedirects(!h.has("Authorization") && !h.has("x-api-key") && !h.has("x-goog-api-key"));
                     c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AthenaAI/0.5");
                     Iterator<String> keys = h.keys();
                     while (keys.hasNext()) { String k = keys.next(); c.setRequestProperty(k, h.getString(k)); }

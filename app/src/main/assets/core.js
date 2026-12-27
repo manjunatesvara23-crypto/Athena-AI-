@@ -139,9 +139,10 @@ function deltaText(j) {
     ?? j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('') ?? '';
 }
 function parseTool(text) {
-  const m = text.match(/<tool>\s*([\s\S]*?)\s*<\/tool>/);
+  // Small models often add code fences or forget the closing tag.
+  const m = text.match(/<tool>([\s\S]*?)(?:<\/tool>|$)/);
   if (!m) return null;
-  try { const j = JSON.parse(m[1]); return j.name ? j : null; } catch { return null; }
+  try { const j = JSON.parse(m[1].replace(/```(?:json)?/g, '').trim()); return j.name ? j : null; } catch { return null; }
 }
 function isPublicUrl(u) {
   try {
